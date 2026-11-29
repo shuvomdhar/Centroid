@@ -1,0 +1,303 @@
+// Prisma 7 schema for Centroid.
+// The generated client is written to src/generated/prisma (ignored by git)
+// and imported in src/core/config/prisma.ts.
+//
+// Tables follow the Better Auth core schema (User, Session, Account,
+// Verification). Primary keys are integer auto-increment columns; no UUIDs
+// are used. Table names match the model names exactly (no @@map).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Lifecycle of a Centroid account.
+enum AccountStatus {
+  active
+  inactive
+  archive
+  failure
+}
+
+model User {
+  id            Int           @id @default(autoincrement())
+  name          String
+  email         String        @unique
+  emailVerified Boolean       @default(false)
+  image         String?
+  status        AccountStatus @default(active)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  settings      UserSettings?
+  notes         Note[]
+  ideas         Idea[]
+  safekeyFolders SafekeyFolder[]
+  safekeyItems   SafekeyItem[]
+  incomes        Income[]
+  expenses       Expense[]
+
+  @@index([status])
+}
+
+model Session {
+  id        Int      @id @default(autoincrement())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    Int       @id @default(autoincrement())
+  accountId             String
+  providerId            String
+  userId                Int
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         Int      @id @default(autoincrement())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+enum Theme {
+  light
+  dark
+  system
+}
+
+model UserSettings {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme     Theme    @default(system)
+  locale    String   @default("en")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum ApplicationStatus {
+  available
+  coming_soon
+  disabled
+}
+
+/// Developer-maintained registry of built-in Centroid feature areas.
+/// There are no user-facing create/update/delete operations for this model.
+model Application {
+  id           Int               @id @default(autoincrement())
+  key          String            @unique
+  label        String
+  description  String
+  route        String
+  iconKey      String
+  status       ApplicationStatus @default(coming_soon)
+  displayOrder Int               @default(0)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([status, displayOrder])
+}
+
+/// Lifecycle shared by user-created records. Deleting archives the row.
+enum ContentStatus {
+  active
+  archived
+}
+
+/// A user's personal note. Every row is owned by exactly one user.
+model Note {
+  id        Int           @id @default(autoincrement())
+  userId    Int
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  content   String        @default("")
+  status    ContentStatus @default(active)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([userId, createdAt, id])
+  @@index([userId, status])
+}
+
+enum IdeaStatus {
+  planned
+  in_progress
+  feature_request
+  completed
+}
+
+/// An idea owned by one user. The board is a status view over these rows.
+model Idea {
+  id             Int           @id @default(autoincrement())
+  userId         Int
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String
+  description    String        @default("")
+  descriptionText String       @default("")
+  boardStatus    IdeaStatus    @default(planned)
+  status         ContentStatus @default(active)
+  position       Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([userId, boardStatus])
+  @@index([userId, status])
+  @@index([userId, createdAt, id])
+}
+
+/// Safekey column types. Password fields are always secret.
+enum SafekeyColumnType {
+  text
+  password
+  email
+  username
+  url
+  note
+  number
+  date
+}
+
+/// A Safekey vault owned by one user. Deleting archives the vault.
+model SafekeyFolder {
+  id          Int            @id @default(autoincrement())
+  userId      Int
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String         @default("")
+  color       String         @default("olive")
+  icon        String         @default("folder")
+  status      ContentStatus  @default(active)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  columns SafekeyColumn[]
+  items   SafekeyItem[]
+
+  @@unique([userId, name])
+  @@index([userId, status, updatedAt])
+}
+
+/// A custom field inside a Safekey vault.
+model SafekeyColumn {
+  id         Int               @id @default(autoincrement())
+  folderId   Int
+  folder     SafekeyFolder     @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  name       String
+  type       SafekeyColumnType @default(text)
+  isSecret   Boolean           @default(false)
+  isRequired Boolean           @default(false)
+  position   Int               @default(0)
+  status     ContentStatus     @default(active)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  values SafekeyItemValue[]
+
+  @@index([folderId, name])
+  @@index([folderId, position])
+  @@index([folderId, status])
+}
+
+/// One account/entry inside a Safekey vault.
+model SafekeyItem {
+  id        Int           @id @default(autoincrement())
+  folderId  Int
+  folder    SafekeyFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  notes     String        @default("")
+  status    ContentStatus @default(active)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  values SafekeyItemValue[]
+
+  @@index([folderId, status, createdAt])
+  @@index([userId, status])
+}
+
+/// A single field value. Secret values are stored encrypted with AES-256-GCM.
+model SafekeyItemValue {
+  id        Int           @id @default(autoincrement())
+  itemId    Int
+  item      SafekeyItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  columnId  Int
+  column    SafekeyColumn @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  value     String        @default("")
+  status    ContentStatus @default(active)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([itemId, columnId])
+  @@index([columnId])
+  @@index([itemId, status])
+}
+
+/// A monthly income stream. Deleting archives the row.
+model Income {
+  id        Int           @id @default(autoincrement())
+  userId    Int
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month     DateTime      @db.Date
+  source    String
+  category  String        @default("salary")
+  amount    Decimal       @db.Decimal(18, 8)
+  note      String?
+  status    ContentStatus @default(active)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([userId, month])
+  @@index([userId, status])
+}
+
+/// A recorded expense. Deleting archives the row.
+model Expense {
+  id            Int           @id @default(autoincrement())
+  userId        Int
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spentOn       DateTime      @db.Date
+  title         String
+  category      String        @default("other")
+  amount        Decimal       @db.Decimal(18, 8)
+  paymentMethod String        @default("card")
+  note          String?
+  status        ContentStatus @default(active)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([userId, spentOn])
+  @@index([userId, category])
+  @@index([userId, status])
+}

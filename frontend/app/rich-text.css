@@ -1,0 +1,69 @@
+/* Tiptap content styling using Centroid semantic tokens. */
+.tiptap > * + * {
+  margin-top: 0.75rem;
+}
+
+.tiptap h1 {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 2rem;
+}
+
+.tiptap h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+
+.tiptap h3 {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.tiptap ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.tiptap ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+.tiptap blockquote {
+  border-left: 3px solid var(--outline-variant);
+  padding-left: 1rem;
+  color: var(--muted-foreground);
+}
+
+.tiptap code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  border-radius: 0.25rem;
+  background: var(--surface-container);
+  padding: 0.125rem 0.25rem;
+}
+
+.tiptap pre {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: var(--surface-container);
+  padding: 0.75rem 1rem;
+}
+
+.tiptap pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}

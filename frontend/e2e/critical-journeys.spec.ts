@@ -1,0 +1,123 @@
+import { expect, test } from "@playwright/test";
+import { API_URL, createTestUser, signIn, signOut } from "./helpers";
+
+test("a new user can sign in, persist theme, manage notes and sign out", async ({
+  page,
+  request,
+}) => {
+  const user = await createTestUser(request);
+  await signIn(page, user);
+  await expect(page.getByRole("link", { name: "Notes", exact: true })).toBeVisible();
+
+  const themeTrigger = page
+    .locator('header button[title="Change theme"]')
+    .first();
+  await themeTrigger.click();
+  const patch = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/settings/appearance") &&
+      response.request().method() === "PATCH"
+  );
+  await page.getByRole("menuitem", { name: /Dark/ }).click();
+  await patch;
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  const appearance = await page.request.get(`${API_URL}/api/settings/appearance`);
+  expect(await appearance.json()).toMatchObject({ data: { theme: "dark" } });
+
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  await expect(page).toHaveURL(/\/workspace\/notes$/);
+
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByLabel("Title").fill("E2E note");
+  await page.getByLabel("Content").fill("Created by Playwright");
+  await page.getByRole("button", { name: "Create note" }).click();
+  const note = page.getByRole("heading", { name: "E2E note" });
+  await expect(note).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit E2E note" }).click();
+  await page.getByLabel("Title").fill("E2E note edited");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  const edited = page.getByRole("heading", { name: "E2E note edited" });
+  await expect(edited).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete E2E note edited" }).click();
+  await page.getByRole("button", { name: "Delete note" }).click();
+  await expect(edited).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Deleted", exact: true })
+  ).toHaveCount(0);
+
+  await signOut(page);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/signin$/);
+});
+
+test("ideas live inside Notes and can be moved on the board", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, await createTestUser(request));
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
+
+  await page.getByRole("tab", { name: "Ideas" }).click();
+  await page.getByRole("button", { name: "New idea" }).first().click();
+  await page.getByLabel("Idea title").fill("E2E idea");
+  await page.getByLabel("Description").fill("Shared by the editor and board.");
+  await page.getByRole("button", { name: "Save idea" }).click();
+  await expect(page.getByText("E2E idea").first()).toBeVisible();
+
+  await page.getByRole("tab", { name: "Board" }).click();
+  const card = page.locator("article").filter({ hasText: "E2E idea" });
+  await expect(card).toBeVisible();
+  await card.getByRole("combobox").selectOption("in_progress");
+  await expect(
+    page.getByRole("region", { name: "In Progress ideas" })
+  ).toContainText("E2E idea");
+});
+
+test("Home and About sections are linked in the header and tracked while scrolling", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const primaryNav = page.getByRole("navigation", { name: "Primary" });
+  const homeLink = primaryNav.getByRole("link", { name: "Home" });
+  const aboutLink = primaryNav.getByRole("link", { name: "About" });
+
+  await expect(homeLink).toHaveAttribute("href", "/#home");
+  await expect(homeLink).toHaveAttribute("aria-current", "location");
+  await expect(
+    page.getByRole("heading", { name: "Built-in feature areas" })
+  ).toHaveCount(0);
+
+  await aboutLink.click();
+  await expect(page).toHaveURL(/#about$/);
+  await expect(aboutLink).toHaveAttribute("aria-current", "location");
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(homeLink).toHaveAttribute("aria-current", "location");
+});
+
+test("a signed-out visitor's theme choice persists across reloads", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator('header button[title="Change theme"]').click();
+  await page.getByRole("menuitem", { name: /Dark/ }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+});
+
+test("unavailable feature areas show an explicit coming-soon state", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, await createTestUser(request));
+  await page.goto("/workspace/tasks");
+  await expect(page.getByRole("heading", { name: "Tasks" })).toBeVisible();
+  await expect(page.getByText("Feature coming soon")).toBeVisible();
+});
