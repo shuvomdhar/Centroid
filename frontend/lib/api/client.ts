@@ -4,7 +4,10 @@ import type { ApiEnvelope } from "./types";
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   /** JSON-serialisable request body. */
   body?: unknown;
-  /** Abort after this many milliseconds (default 10s). */
+  /**
+   * Abort after this many milliseconds. The default leaves room for a Render
+   * free-tier cold start (the first request can take ~30s to wake the API).
+   */
   timeoutMs?: number;
 }
 
@@ -55,7 +58,7 @@ export async function apiFetch<T>(
   path: string,
   options: ApiRequestOptions = {}
 ): Promise<T> {
-  const { body, timeoutMs = 10_000, headers, signal, ...rest } = options;
+  const { body, timeoutMs = 45_000, headers, signal, ...rest } = options;
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 
   const controller = new AbortController();

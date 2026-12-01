@@ -94,17 +94,66 @@ The API listens on `http://localhost:5000` by default.
 
 ## Environment variables
 
-| Variable             | Purpose                                                |
-| -------------------- | ------------------------------------------------------ |
-| `APP_ENV`            | `local`, `staging` or `production`                     |
-| `HOST` / `PORT`      | Bind address and port                                  |
-| `APP_URL`            | Public URL of this API                                 |
-| `DATABASE_URL`       | PostgreSQL connection string (Prisma + runtime)        |
-| `BETTER_AUTH_SECRET` | Signing secret for Better Auth (required, 32+ chars)   |
-| `BETTER_AUTH_URL`    | Public base URL Better Auth uses for callbacks/cookies |
-| `FRONTEND_URL`       | Comma-separated allowed origins for CORS               |
+| Variable                | Purpose                                                       |
+| ----------------------- | ------------------------------------------------------------- |
+| `APP_ENV`               | `local`, `staging` or `production` (set `production` on Render) |
+| `HOST` / `PORT`         | Bind address and port (`0.0.0.0` and Render's `PORT`)          |
+| `APP_URL`               | Public URL of this API                                        |
+| `DATABASE_URL`          | PostgreSQL connection string (Prisma + runtime)               |
+| `DIRECT_URL`            | Optional direct URL used only by `prisma migrate`             |
+| `DATABASE_SSL`          | `true`/`false` when the provider rejects `sslmode` in the URL |
+| `BETTER_AUTH_SECRET`    | Signing secret for Better Auth (required, 32+ chars)          |
+| `BETTER_AUTH_URL`       | Public base URL Better Auth uses for callbacks/cookies        |
+| `FRONTEND_URL`          | Comma-separated allowed origins for CORS                      |
+| `SAFEKEY_ENCRYPTION_KEY`| 64 hex chars; required for Safekey (and in production)        |
+| `TRUST_PROXY`           | Proxy hops in front of the API (defaults to `1` in production) |
+| `PROXY_SHARED_SECRET`   | 32+ chars; shared with the Vercel proxy (per-device limits) |
+| `AUTH_COOKIE_SAME_SITE` | `none` (default in production), `lax` or `strict`             |
 
 Never commit `.env`. Only placeholder values belong in `.env.example`.
+
+## Deploying to Render
+
+The API is a standard Node web service — Docker is **not** required.
+
+1. Create a Render PostgreSQL instance and a Web Service whose root directory is
+   `backend/`.
+2. Build command: `npm ci --include=dev && npm run build`
+   Start command: `npm start`
+   Node version: 22 (`.nvmrc` and `engines` pin it).
+
+   `--include=dev` matters when Render builds with `NODE_ENV=production`:
+   `typescript` and `tsc-alias` are build-time devDependencies. The Prisma CLI
+   is a runtime dependency, so `npm start` always has it.
+3. Set these environment variables on the web service:
+
+   | Variable                | Value                                                                 |
+   | ----------------------- | --------------------------------------------------------------------- |
+   | `APP_ENV`               | `production`                                                          |
+   | `NODE_ENV`              | `production`                                                          |
+   | `DATABASE_URL`          | Render PostgreSQL **Internal** URL (same region) or **External** URL. **Never `localhost`.** Append `?sslmode=require` for the external URL. |
+   | `BETTER_AUTH_URL`       | `https://<service>.onrender.com`                                      |
+   | `FRONTEND_URL`          | `https://<app>.vercel.app` (no trailing slash)                        |
+   | `BETTER_AUTH_SECRET`    | `openssl rand -hex 32`                                                |
+   | `PROXY_SHARED_SECRET`   | `openssl rand -hex 32`; the **same** value in Vercel                  |
+   | `SAFEKEY_ENCRYPTION_KEY`| `openssl rand -hex 32` (exactly 64 hex characters)                    |
+   | `DIRECT_URL`            | Optional; only if `DATABASE_URL` is a pooled connection               |
+
+   Leave `PORT` unset — Render injects it. The server always binds `0.0.0.0`
+   in production.
+
+`npm start` runs `prisma migrate deploy` via `prestart`, then boots the API and
+self-seeds the application registry, so a fresh database needs no manual step.
+
+Probes: `GET /api/health` (liveness) and `GET /api/ready` (database round-trip).
+
+Production configuration is validated at boot. The process exits with a clear
+message when `DATABASE_URL` points at a loopback host, when `FRONTEND_URL`/
+`BETTER_AUTH_URL` are missing or not `https://`, or when secrets are too short —
+instead of failing later with `ECONNREFUSED` or broken cookies.
+`PROXY_SHARED_SECRET` is the exception: a missing or short value only logs a
+warning, because direct and Cloudflare-forwarded requests still resolve an
+address.
 
 ## Authentication
 
@@ -132,6 +181,12 @@ Notes:
 - Sign-in is limited to 10 attempts and sign-up to 60 registrations per hour per
   IP; exceeding it returns `429 RATE_LIMITED` with `Retry-After`. The limiter is
   in-process and needs a shared store before horizontal scaling.
+- The client IP is resolved once, before Better Auth, in this order:
+  `CF-Connecting-IP` (Render's Cloudflare edge), the Vercel proxy's
+  `x-centroid-client-ip` when accompanied by the matching
+  `PROXY_SHARED_SECRET`, `X-Real-IP`, then the rightmost `X-Forwarded-For` hop.
+  The resolved value is the only one Better Auth uses for rate limiting and
+  session tracking, so browser-supplied headers cannot spoof it.
 
 ### Not implemented yet
 
@@ -303,6 +358,53 @@ and `system`; the `ApplicationStatus` enum restricts registry statuses to
 FK and indexed by owner/date and owner/archive state. Further feature modules
 add their own tables in later increments.
 
+## Changing the database schema
+
+`prisma generate` only regenerates the typed client — it does **not** change the
+database. Schema changes reach production through two automatic steps that are
+already wired in:
+
+1. **Build** — `npm run build` runs `prisma generate` before `tsc`, so the
+   client always matches `prisma/schema.prisma`.
+2. **Start** — `npm start` runs `prestart` → `prisma migrate deploy`, which
+   applies every committed migration, then the server self-seeds the
+   application registry.
+
+So after editing `prisma/schema.prisma`:
+
+```bash
+# 1. Create and apply a migration locally (also regenerates the client)
+npx prisma migrate dev --name add_feature_x
+
+# 2. Commit the schema AND the new migration folder
+git add prisma/schema.prisma prisma/migrations
+git commit -m "add feature x schema"
+git push
+```
+
+The push triggers this on Render:
+
+```text
+npm ci --include=dev && npm run build   # prisma generate + tsc
+npm start                               # prisma migrate deploy + server
+```
+
+`prisma generate` itself needs no database connection; only `migrate deploy`
+does. Do **not** run `prisma migrate dev` or `prisma db push` against
+production — `migrate dev` is for local development, and production must only
+apply committed migrations.
+
+Notes:
+
+- A schema edit without a committed migration is invisible in production.
+  `migrate deploy` has nothing to apply.
+- Changing only `src/modules/Applications/registry.ts` needs no migration: the
+  server upserts the code-defined list and removes stale keys at boot.
+- With a pooled runtime connection, set `DIRECT_URL` to the direct URL;
+  `prisma.config.ts` uses it for migrations and falls back to `DATABASE_URL`.
+- The Render build command must include `npm run build`. A bare `npm install`
+  would serve the previous `dist/` and skip generation.
+
 ## Module conventions
 
 Every feature module uses the same four-layer layout:
@@ -349,8 +451,9 @@ filters, pagination, board moves and cross-user isolation.
 | Script                    | Purpose                                  |
 | ------------------------- | ---------------------------------------- |
 | `npm run dev`             | Start with nodemon + tsx                 |
-| `npm run build`           | Compile TypeScript and rewrite path aliases |
-| `npm run start`           | Run the compiled build                   |
+| `npm run build`           | Generate Prisma client, compile TS, rewrite aliases |
+| `npm start`               | Apply pending migrations, then run the compiled build |
+| `npm run db:deploy`       | Apply pending migrations only            |
 | `npm run typecheck`       | `tsc --noEmit`                           |
 | `npm run lint`            | ESLint over source, tests and configs    |
 | `npm test`                | Run the integration test suite (Vitest)  |

@@ -29,9 +29,11 @@ export async function createTestUser(request: APIRequestContext): Promise<TestUs
 /** Signs in through the UI so cookies are set in the browser context. */
 export async function signIn(page: Page, user: TestUser) {
   await page.goto("/signin");
-  await page.getByLabel("Email").fill(user.email);
-  await page.getByLabel("Password").fill(user.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Email address").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page
+    .getByRole("button", { name: "Sign in to Centroid", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 

@@ -38,10 +38,45 @@ back to placeholder labels with an offline notice.
 
 | Variable                    | Purpose                                      |
 | --------------------------- | -------------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL`  | Public backend base URL (no secrets/tokens). |
+| `NEXT_PUBLIC_API_BASE_URL`  | Public backend base URL (direct mode).       |
+| `BACKEND_URL`               | Runtime target for the `/api/*` proxy.       |
+| `PROXY_SHARED_SECRET`       | 32+ chars; must match the backend value.     |
 
 Never put secrets or session tokens in `NEXT_PUBLIC_*` variables or
 `localStorage`. The backend sends an HTTP-only session cookie.
+
+## Deploying to Vercel
+
+Import the repository with `frontend/` as the project root. Vercel detects
+Next.js; the default install/build commands are correct, and Node 22 is pinned
+with `.nvmrc`.
+
+**Recommended: same-origin proxy.** The browser calls `/api/*` on the Vercel
+domain, `proxy.ts` forwards that to Render, and the session cookie is
+first-party on the Vercel origin — so third-party-cookie blocking cannot break
+sign-in.
+
+| Variable                   | Value                                  |
+| -------------------------- | -------------------------------------- |
+| `BACKEND_URL`              | `https://<service>.onrender.com`       |
+| `NEXT_PUBLIC_API_BASE_URL` | leave empty in proxy mode              |
+| `PROXY_SHARED_SECRET`      | same value as the backend (`openssl rand -hex 32`) |
+
+`proxy.ts` also forwards the visitor's IP to the backend so per-device rate
+limiting keeps working behind the proxy. The backend accepts that header only
+when `PROXY_SHARED_SECRET` matches, so the value must be identical on Vercel and
+Render. In proxy mode a Vercel build fails fast if the secret is missing or
+shorter than 32 characters.
+
+**Alternative: direct cross-origin API.** Set `NEXT_PUBLIC_API_BASE_URL` to the
+public API URL and leave `BACKEND_URL` unset. The backend then uses
+`SameSite=None; Secure` cookies. The backend's `FRONTEND_URL` must match this
+site exactly.
+
+Changing any of these values on Vercel requires a redeploy to take effect.
+A Vercel build fails fast if neither `BACKEND_URL` nor
+`NEXT_PUBLIC_API_BASE_URL` is set, and in proxy mode if `PROXY_SHARED_SECRET`
+is missing or too short.
 
 ## Scripts
 
@@ -198,11 +233,13 @@ through `DELETE /api/me`.
 
 `lib/api/client.ts` is the single fetch entry point for the standard envelope:
 
-- Base URL from `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:5000`).
+- Base URL from `NEXT_PUBLIC_API_BASE_URL`; when empty, requests stay relative
+  on `/api/*` and use the Vercel proxy.
 - Always sends `credentials: "include"` so the HTTP-only session cookie is used.
 - Parses the frozen response envelope and maps every failure to `ApiError`
   with `status`, stable `code` and safe `details`.
-- Supports caller cancellation via `AbortSignal` and a 10s default timeout.
+- Supports caller cancellation via `AbortSignal` and a 45s default timeout
+  (enough for a Render free-tier cold start).
 - Never stores tokens and never injects an `Authorization` header unless a
   caller explicitly supplies one.
 

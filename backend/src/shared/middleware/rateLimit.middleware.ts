@@ -41,7 +41,10 @@ export function createRateLimiter(options: RateLimitOptions) {
   return (req: Request, res: Response, next: NextFunction): any => {
     if (skip?.(req)) return next();
 
-    const clientKey = keyFn?.(req) ?? req.socket.remoteAddress ?? "unknown";
+    // `req.clientIp` is the single trusted address resolved before routing, so
+    // every device keeps its own bucket behind Cloudflare and the Vercel proxy.
+    const clientKey =
+      keyFn?.(req) ?? req.clientIp ?? req.ip ?? req.socket.remoteAddress ?? "unknown";
     const key = `${prefix}:${clientKey}`;
     const now = Date.now();
 

@@ -2,17 +2,11 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import prisma from "@core/config/prisma";
 import AccountStatusService from "@modules/Auth/services/account-status.service";
-
-const frontendOrigins = (process.env.FRONTEND_URL || "http://localhost:3000")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
-const backendUrl =
-  process.env.BETTER_AUTH_URL ||
-  process.env.BACKEND_URL ||
-  process.env.APP_URL ||
-  `http://localhost:${process.env.PORT || 5000}`;
+import {
+  backendUrl,
+  frontendOrigins,
+  isProduction,
+} from "@core/config/environment";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 
@@ -22,10 +16,33 @@ if (!secret) {
   );
 }
 
+const configuredSameSite = (
+  process.env.AUTH_COOKIE_SAME_SITE || (isProduction ? "none" : "lax")
+).toLowerCase();
+const sameSite: "none" | "lax" | "strict" =
+  configuredSameSite === "none" ||
+  configuredSameSite === "strict" ||
+  configuredSameSite === "lax"
+    ? configuredSameSite
+    : isProduction
+      ? "none"
+      : "lax";
+
+/**
+ * Render/Vercel proxy the request. Only trust forwarded headers in
+ * production, where the service is not reachable directly.
+ */
+const cookieDomain = process.env.AUTH_COOKIE_DOMAIN?.trim();
+
 /**
  * Better Auth is the single source of truth for identity and sessions.
  * Only email/password is enabled for now. Google OAuth, OTP/magic links and
  * password reset are intentionally not configured yet.
+ *
+ * Cross-site deployment note: the Vercel frontend and Render API are different
+ * sites. Session cookies therefore use SameSite=None; Secure in production.
+ * `Partitioned` keeps them working in browsers that block third-party cookies;
+ * the recommended deployment also proxies /api through Vercel (same-origin).
  */
 export const auth = betterAuth({
   appName: "Centroid",
@@ -57,6 +74,23 @@ export const auth = betterAuth({
     database: {
       // Integer auto-increment primary keys everywhere; no UUIDs.
       generateId: "serial",
+    },
+    useSecureCookies: isProduction,
+    trustedProxyHeaders: isProduction,
+    defaultCookieAttributes: {
+      httpOnly: true,
+      path: "/",
+      secure: isProduction,
+      sameSite,
+      ...(isProduction ? { partitioned: true } : {}),
+      ...(cookieDomain ? { domain: cookieDomain } : {}),
+    },
+    ipAddress: {
+      // `clientIpMiddleware` resolves exactly one trusted address (Cloudflare,
+      // the secret-verified Vercel proxy, or the direct socket) and writes it
+      // here. Reading X-Forwarded-For directly fails behind Render because the
+      // chain has multiple values, which Better Auth refuses without CIDRs.
+      ipAddressHeaders: ["x-centroid-client-ip"],
     },
   },
   databaseHooks: {

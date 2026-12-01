@@ -1,4 +1,5 @@
 import { apiFetch } from "./client";
+import { API_BASE_URL } from "./config";
 import type {
   ContentStatus,
   ExpenseCategory,
@@ -117,9 +118,10 @@ export async function downloadStatement(
   currency: string
 ) {
   const query = queryString({ year, month, currency });
-  const response = await fetch(`/api/expense-tracker/export/pdf${query}`, {
-    credentials: "include",
-  });
+  const response = await fetch(
+    `${API_BASE_URL}/api/expense-tracker/export/pdf${query}`,
+    { credentials: "include" }
+  );
   if (!response.ok) throw new Error("Unable to download the statement.");
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

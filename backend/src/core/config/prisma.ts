@@ -1,5 +1,4 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import dotenv from "dotenv";
 import { PrismaClient } from "../../generated/prisma/client";
 import { getRequest } from "@core/context/request.context";
 import {
@@ -7,18 +6,23 @@ import {
   markDbEnd,
   addDbQueryTime,
 } from "@shared/middleware/timing.middleware";
+import { getDatabaseConfig } from "@core/config/environment";
 
-dotenv.config();
+const database = getDatabaseConfig();
 
-const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  throw new Error(
-    "DATABASE_URL is not set. Copy .env.example to .env and configure the PostgreSQL connection string."
-  );
-}
-
-const adapter = new PrismaPg({ connectionString });
+/**
+ * `sslmode` in DATABASE_URL is honoured by pg. DATABASE_SSL=true is available
+ * for providers that require TLS but do not support query parameters.
+ */
+const adapter = new PrismaPg({
+  connectionString: database.connectionString,
+  max: Number(process.env.DATABASE_POOL_MAX || 10),
+  connectionTimeoutMillis: Number(
+    process.env.DATABASE_CONNECT_TIMEOUT_MS || 15000
+  ),
+  idleTimeoutMillis: Number(process.env.DATABASE_IDLE_TIMEOUT_MS || 30000),
+  ...(database.ssl === undefined ? {} : { ssl: database.ssl }),
+});
 
 /**
  * Single Prisma client per process, with a request-scoped timing extension.
