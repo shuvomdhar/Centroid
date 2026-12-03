@@ -9,6 +9,13 @@ test("a new user can sign in, persist theme, manage notes and sign out", async (
   await signIn(page, user);
   await expect(page.getByRole("link", { name: "Notes", exact: true })).toBeVisible();
 
+  // The authenticated shell needs both values in one round trip.
+  const bootstrap = await request.get(`${API_URL}/api/me/bootstrap`);
+  expect(bootstrap.ok()).toBeTruthy();
+  const bootstrapBody = await bootstrap.json();
+  expect(bootstrapBody.data.user.email).toBe(user.email);
+  expect(bootstrapBody.data.appearance.theme).toBe("system");
+
   const themeTrigger = page
     .locator('header button[title="Change theme"]')
     .first();
@@ -31,15 +38,29 @@ test("a new user can sign in, persist theme, manage notes and sign out", async (
   await expect(page).toHaveURL(/\/workspace\/notes$/);
 
   await page.getByRole("button", { name: "New note" }).click();
+  const createdResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/notes") &&
+      response.request().method() === "POST"
+  );
   await page.getByLabel("Title").fill("E2E note");
   await page.getByLabel("Content").fill("Created by Playwright");
-  await page.getByRole("button", { name: "Create note" }).click();
+  await createdResponse;
+  await expect(page.getByText("All changes saved")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
   const note = page.getByRole("heading", { name: "E2E note" });
   await expect(note).toBeVisible();
 
   await page.getByRole("button", { name: "Edit E2E note" }).click();
+  const updatedResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/notes/") &&
+      response.request().method() === "PATCH"
+  );
   await page.getByLabel("Title").fill("E2E note edited");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await updatedResponse;
+  await expect(page.getByText("All changes saved")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
   const edited = page.getByRole("heading", { name: "E2E note edited" });
   await expect(edited).toBeVisible();
 

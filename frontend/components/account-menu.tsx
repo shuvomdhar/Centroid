@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "@/lib/api/auth-client";
+import { clearSeededSessionUser } from "@/lib/session-seed";
 import { useSession } from "./session-provider";
 
 export function AccountMenu() {
@@ -26,6 +27,7 @@ export function AccountMenu() {
   const handleSignOut = async () => {
     try {
       await signOut();
+      clearSeededSessionUser();
       router.replace("/signin");
     } catch {
       setError("Unable to sign out. Try again.");

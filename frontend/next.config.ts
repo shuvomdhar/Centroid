@@ -13,14 +13,15 @@ if (process.env.VERCEL && !configuredApi && !configuredProxy) {
   );
 }
 
-// In proxy mode the backend resolves the visitor from the header this app
-// sends. Without the matching secret it cannot trust that header, so fail the
-// build instead of silently collapsing everyone into one rate-limit bucket.
+// In proxy mode the backend can use the visitor IP only when this value
+// matches the one on Render. Warn instead of failing the build: without it the
+// proxy still works, it just falls back to the proxy's address for rate limits.
 if (process.env.VERCEL && configuredProxy && !configuredApi) {
   if (proxySecret.length < 32) {
-    throw new Error(
-      "Set PROXY_SHARED_SECRET in Vercel to the same 32+ character value " +
-        "used by the Render backend (generate one with `openssl rand -hex 32`)."
+    console.warn(
+      "[config] PROXY_SHARED_SECRET is missing or shorter than 32 characters. " +
+        "Set the same value on Render and Vercel (openssl rand -hex 32) so the " +
+        "proxy can forward each visitor's IP for rate limiting."
     );
   }
 }

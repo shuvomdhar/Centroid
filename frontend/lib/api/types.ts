@@ -70,6 +70,12 @@ export interface AppearanceDTO {
   theme: "light" | "dark" | "system";
 }
 
+/** Everything the authenticated shell needs for its first render. */
+export interface BootstrapDTO {
+  user: PublicUser;
+  appearance: AppearanceDTO;
+}
+
 export type IdeaStatus =
   | "planned"
   | "in_progress"

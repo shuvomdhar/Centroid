@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { BackendWarmup } from "@/components/backend-warmup";
 import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,7 @@ export function AuthShell({
 
   return (
     <div className="w-full max-w-[420px]">
+      <BackendWarmup />
       <div className="mb-7 flex flex-col items-center gap-2 text-center">
         <Link
           href="/"

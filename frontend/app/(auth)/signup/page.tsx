@@ -7,7 +7,12 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AuthClientError, signUpEmail } from "@/lib/api/auth-client";
+import {
+  AuthClientError,
+  signUpEmail,
+  toPublicUser,
+} from "@/lib/api/auth-client";
+import { seedSessionUser } from "@/lib/session-seed";
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -37,9 +42,9 @@ export default function SignUpPage() {
 
     setSubmitting(true);
     try {
-      await signUpEmail(name.trim(), email.trim(), password);
+      const { user } = await signUpEmail(name.trim(), email.trim(), password);
+      seedSessionUser(toPublicUser(user));
       router.replace("/dashboard");
-      router.refresh();
     } catch (caught) {
       setError(
         caught instanceof AuthClientError

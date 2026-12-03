@@ -7,7 +7,12 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AuthClientError, signInEmail } from "@/lib/api/auth-client";
+import {
+  AuthClientError,
+  signInEmail,
+  toPublicUser,
+} from "@/lib/api/auth-client";
+import { seedSessionUser } from "@/lib/session-seed";
 
 export default function SignInPage() {
   const router = useRouter();
@@ -28,9 +33,11 @@ export default function SignInPage() {
 
     setSubmitting(true);
     try {
-      await signInEmail(email.trim(), password);
+      const { user } = await signInEmail(email.trim(), password);
+      // Hand the already-returned user to the app shell so the first
+      // authenticated render does not wait for another round trip.
+      seedSessionUser(toPublicUser(user));
       router.replace("/dashboard");
-      router.refresh();
     } catch (caught) {
       setError(
         caught instanceof AuthClientError &&

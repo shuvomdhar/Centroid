@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "./config";
+import type { PublicUser } from "./types";
 
 /** Better Auth's own JSON is not the standard envelope, so it needs a client. */
 export interface AuthUser {
@@ -7,6 +8,28 @@ export interface AuthUser {
   email: string;
   emailVerified: boolean;
   image: string | null;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+/** Maps Better Auth's user shape to the safe DTO the app renders. */
+export function toPublicUser(user: AuthUser): PublicUser {
+  const now = new Date().toISOString();
+
+  return {
+    id: Number(user.id),
+    name: user.name,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    image: user.image ?? null,
+    status: "active",
+    createdAt: user.createdAt
+      ? new Date(user.createdAt).toISOString()
+      : now,
+    updatedAt: user.updatedAt
+      ? new Date(user.updatedAt).toISOString()
+      : now,
+  };
 }
 
 export class AuthClientError extends Error {

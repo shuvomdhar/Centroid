@@ -1,27 +1,26 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { getAppearance } from "@/lib/api/theme";
 import { useTheme } from "./theme-provider";
+import { useSession } from "./session-provider";
 
 /**
- * Applies the signed-in account's stored theme once per mount. Public visitors
- * keep the localStorage preference; an account preference wins after sign-in.
+ * Applies the signed-in account's stored theme once the shared session
+ * bootstrap resolves. The preference arrives with the user, so this no longer
+ * makes its own request. Public visitors keep the localStorage preference.
  */
 export function ThemeSync() {
+  const { appearance } = useSession();
   const { setTheme } = useTheme();
-  const synced = useRef(false);
+  const applied = useRef<string | null>(null);
 
   useEffect(() => {
-    if (synced.current) return;
-    synced.current = true;
+    if (!appearance) return;
+    if (applied.current === appearance.theme) return;
 
-    getAppearance()
-      .then((appearance) => setTheme(appearance.theme))
-      .catch(() => {
-        // Offline or session expired: keep the local/system preference.
-      });
-  }, [setTheme]);
+    applied.current = appearance.theme;
+    setTheme(appearance.theme);
+  }, [appearance, setTheme]);
 
   return null;
 }

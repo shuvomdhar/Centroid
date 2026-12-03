@@ -147,6 +147,33 @@ self-seeds the application registry, so a fresh database needs no manual step.
 
 Probes: `GET /api/health` (liveness) and `GET /api/ready` (database round-trip).
 
+### Latency and the free tier
+
+Two costs dominate perceived sign-in speed, and neither is solved by a cache:
+
+1. **Password hashing is intentionally CPU-bound.** Better Auth hashes with
+   scrypt (`N=16384, r=16, p=1`), which measures ~330ms on a normal laptop and
+   takes longer on a throttled 0.1-CPU free instance. A shared cache cannot
+   remove that work, and caching verification results would weaken security.
+2. **Cold starts and network round trips.** A sleeping free instance adds tens
+   of seconds to the first request, and each extra API call adds a full trip.
+
+The frontend sends a best-effort `GET /api/health` as soon as a public or auth
+page mounts, so a sleeping instance starts waking while the visitor reads or
+types. That overlap helps, but it cannot guarantee a warm instance for the very
+first visitor after the idle timeout. To prevent spin-down, point a free
+5-minute uptime monitor (for example UptimeRobot or cron-job.org) at
+`/api/health`, or run the service on a paid Render instance. A GitHub Actions
+cron is not cost-effective here: a private repository is billed a minimum of one
+minute per run, so 5-minute pings would consume roughly 8,600 of the 2,000 free
+minutes each month.
+
+For the biggest remaining improvement, run the API on a paid instance (more
+CPU) in a region close to users; keep PostgreSQL in the same region.
+
+The authenticated shell reads `/api/me/bootstrap` once per load instead of
+calling `/api/me` and `/api/settings/appearance` separately.
+
 Production configuration is validated at boot. The process exits with a clear
 message when `DATABASE_URL` points at a loopback host, when `FRONTEND_URL`/
 `BETTER_AUTH_URL` are missing or not `https://`, or when secrets are too short —
@@ -205,6 +232,7 @@ Notes:
 | GET    | `/api/health`                 | No   | Liveness check                       |
 | GET    | `/api/ready`                  | No   | Readiness check (database)           |
 | GET    | `/api/me`                     | Yes  | Current user (safe DTO)              |
+| GET    | `/api/me/bootstrap`           | Yes  | Current user + theme in one request  |
 | GET    | `/api/profile`                | Yes  | Read own profile                     |
 | PATCH  | `/api/profile`                | Yes  | Update own `name` and/or `image`     |
 | GET    | `/api/settings/appearance`    | Yes  | Read theme preference                |

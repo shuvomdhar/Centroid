@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { BackendWarmup } from "@/components/backend-warmup";
 import { BrandMark } from "@/components/brand-mark";
 import { ThemeMenu } from "@/components/theme-menu";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ export function LandingHeader({ active }: { active: LandingPage }) {
 
   return (
     <header className="sticky top-0 z-30 -mx-6 flex flex-col items-center gap-3 bg-background/95 px-6 py-3 backdrop-blur sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+      <BackendWarmup />
       <Link
         href="/"
         className="type-title-lg flex items-center gap-2 font-semibold text-black dark:text-white sm:justify-self-start"

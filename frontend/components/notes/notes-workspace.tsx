@@ -83,6 +83,39 @@ function EmptyNotes({
   );
 }
 
+/**
+ * Applies an autosave to the visible page without another list request.
+ * New notes are inserted at the top (the backend orders by `createdAt desc`);
+ * edits replace the row in place.
+ */
+function mergeSavedNote(
+  previous: PaginatedData<NoteDTO>,
+  saved: NoteDTO,
+  created: boolean,
+  page: number
+): PaginatedData<NoteDTO> {
+  const exists = previous.items.some((note) => note.id === saved.id);
+  const items = exists
+    ? previous.items.map((note) => (note.id === saved.id ? saved : note))
+    : [saved, ...previous.items];
+
+  const { pageSize } = previous.pagination;
+  const total = exists ? previous.pagination.total : previous.pagination.total + 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  return {
+    items: items.slice(0, pageSize),
+    pagination: {
+      ...previous.pagination,
+      page,
+      total,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    },
+  };
+}
+
 export function NotesWorkspace() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -141,8 +174,8 @@ export function NotesWorkspace() {
     };
   }, [search, page, reloadKey]);
 
-  const reload = () => {
-    setLoading(true);
+  const reload = (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
     setReloadKey((key) => key + 1);
   };
 
@@ -152,15 +185,22 @@ export function NotesWorkspace() {
     setLoading(true);
   };
 
-  const handleSaved = (saved: NoteDTO, created: boolean) => {
-    setEditor(null);
-    setStatus(created ? `“${saved.title}” created.` : "Note updated.");
+  const handleAutosaved = (saved: NoteDTO, created: boolean) => {
+    setStatus(created ? `“${saved.title}” saved.` : "Note saved.");
 
-    if (created) {
+    if (created && page !== 1) {
       setPage(1);
     }
 
-    reload();
+    // Search and pagination decide which rows belong on screen, so those cases
+    // reconcile with the backend. The common case updates the visible page
+    // locally, which removes a full round trip after every autosave.
+    if (!result || search || (created && page !== 1)) {
+      reload({ silent: true });
+      return;
+    }
+
+    setResult(mergeSavedNote(result, saved, created, page));
   };
 
   const handleDeleted = () => {
@@ -248,7 +288,7 @@ export function NotesWorkspace() {
           <p className="type-body-md text-destructive" role="alert">
             {error}
           </p>
-          <Button type="button" variant="outline" onClick={reload}>
+          <Button type="button" variant="outline" onClick={() => reload()}>
             Try again
           </Button>
         </div>
@@ -316,7 +356,7 @@ export function NotesWorkspace() {
           key={editor.note?.id ?? "new"}
           note={editor.note}
           onClose={() => setEditor(null)}
-          onSaved={handleSaved}
+          onAutosaved={handleAutosaved}
         />
       )}
 

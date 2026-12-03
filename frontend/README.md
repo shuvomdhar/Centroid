@@ -65,8 +65,8 @@ sign-in.
 `proxy.ts` also forwards the visitor's IP to the backend so per-device rate
 limiting keeps working behind the proxy. The backend accepts that header only
 when `PROXY_SHARED_SECRET` matches, so the value must be identical on Vercel and
-Render. In proxy mode a Vercel build fails fast if the secret is missing or
-shorter than 32 characters.
+Render. If it is missing or shorter than 32 characters, the build logs a
+warning and the proxy falls back to its own address for rate limiting.
 
 **Alternative: direct cross-origin API.** Set `NEXT_PUBLIC_API_BASE_URL` to the
 public API URL and leave `BACKEND_URL` unset. The backend then uses
@@ -75,8 +75,8 @@ site exactly.
 
 Changing any of these values on Vercel requires a redeploy to take effect.
 A Vercel build fails fast if neither `BACKEND_URL` nor
-`NEXT_PUBLIC_API_BASE_URL` is set, and in proxy mode if `PROXY_SHARED_SECRET`
-is missing or too short.
+`NEXT_PUBLIC_API_BASE_URL` is set; a missing or short `PROXY_SHARED_SECRET` only
+logs a warning.
 
 ## Scripts
 
@@ -214,8 +214,14 @@ follows `resolvedTheme` through `ThemeFavicon`.
   `/api/auth/sign-up/email`, `/api/auth/sign-out`.
 - The auth client uses `credentials: "include"` and deliberately drops the
   token Better Auth returns. The HTTP-only cookie is the only session state.
-- `SessionProvider` calls `GET /api/me` on mount and exposes `refresh()` so the
-  header updates after a profile edit. It never reads `localStorage`.
+- `SessionProvider` calls `GET /api/me/bootstrap` on mount (user + appearance in
+  one request) and exposes `refresh()` so the header updates after a profile
+  edit. It never reads `localStorage`.
+- The sign-in/sign-up response already contains the user, so it is handed to the
+  app shell through in-memory `lib/session-seed.ts`. The dashboard renders
+  immediately while the bootstrap request revalidates in the background.
+- `BackendWarmup` pings `/api/health` while the auth form is open, overlapping a
+  possible Render cold start with the time spent typing.
 - `AuthGuard` redirects unauthenticated visitors to `/signin`. This is a UX
   guard only — the backend enforces authorization on every route.
 - `AccountMenu` links to the settings screens and signs out via Better Auth.
@@ -243,7 +249,7 @@ through `DELETE /api/me`.
 - Never stores tokens and never injects an `Authorization` header unless a
   caller explicitly supplies one.
 
-Typed helpers: `getCurrentUser()`, `listApplications()`, `getApplication()`,
+Typed helpers: `getBootstrap()`, `getCurrentUser()`, `listApplications()`, `getApplication()`,
 `listNotes()`, `getNote()`, `createNote()`, `updateNote()`, `deleteNote()`,
 `listIdeas()`, `getIdea()`, `createIdea()`, `updateIdea()`, `moveIdea()`,
 `deleteIdea()`, `getAppearance()` and `updateAppearance()`, plus the Better Auth
@@ -258,10 +264,16 @@ create/update/delete helpers exist for applications.
   workspace. Nine notes per page with backend-provided pagination.
 - **Search** — debounced 300ms and sent as a trimmed `search` value. The
   backend rejects an empty search, so the parameter is omitted when blank.
-- **Create and edit** — a dialog validates a 1–200 character title and a rich
-  text body.
+- **Create and edit** — the dialog validates a 1–200 character title and a rich
+  text body. Edits autosave 800 ms after typing stops: the first save creates
+  the note and later saves update it. A live status line shows `Saving…`,
+  `All changes saved`, `Unsaved changes` or a retryable error, and **Done**
+  flushes any pending save before closing.
 - **Delete** — confirmation, then `DELETE /api/notes/:id`. The row's status
   becomes `archived` and it is no longer shown in the workspace.
+- **No refetch after autosave** — the saved row is merged into the visible page
+  locally. A list request is only made when search or pagination means the
+  backend alone knows which rows belong on screen.
 - **States** — skeleton loading, inline API errors with retry, and distinct
   empty states for no notes and no search matches.
 - Ownership is enforced by the backend; the UI never sends a `userId`.
@@ -271,10 +283,10 @@ create/update/delete helpers exist for applications.
 - **Theme menu** — every header (landing, auth, authenticated shell) has a
   Light/Dark/System dropdown. Signed-out changes are stored by `next-themes` in
   `centroid-theme`; signed-in changes also `PATCH /api/settings/appearance`.
-- **Backend reconciliation** — `ThemeSync` reads `/api/settings/appearance`
-  once inside `AuthGuard` after sign-in, so the account preference wins. If a
-  PATCH fails, the menu and settings form restore the previous theme and show an
-  inline error.
+- **Backend reconciliation** — the account preference arrives with the session
+  bootstrap, and `ThemeSync` applies it inside `AuthGuard`, so the account
+  preference wins without a separate request. If a PATCH fails, the menu and
+  settings form restore the previous theme and show an inline error.
 - **Motion** — `PageTransition` applies one short opacity/6px enter animation
   keyed by pathname in the authenticated shell. It lives behind `<Suspense>`
   because `usePathname()` is request-time in Next 16. `useReducedMotion()` and
