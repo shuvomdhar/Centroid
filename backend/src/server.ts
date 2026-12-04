@@ -8,6 +8,7 @@ import {
   host,
   port,
 } from "@core/config/environment";
+import { startKeepWarm } from "@core/config/keepWarm";
 
 dotenv.config();
 
@@ -95,6 +96,9 @@ async function start(): Promise<void> {
   // headersTimeout must exceed keepAliveTimeout (Node requirement).
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
+
+  // Keeps a free Render instance awake during the configured daily window.
+  startKeepWarm();
 
   const shutdown = async (signal: string) => {
     console.log(`${signal} received, shutting down gracefully...`);

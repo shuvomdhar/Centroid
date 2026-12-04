@@ -1,0 +1,27 @@
+name: Wake API
+
+# Render's free service sleeps after 15 idle minutes. This single daily run
+# wakes it at the start of the keep-warm window; the API's own heartbeat then
+# keeps it awake until 23:00. Running the GitHub cron every few minutes would
+# exceed the 2,000 free Actions minutes on a private repository.
+on:
+  schedule:
+    # 02:30 UTC = 08:00 Asia/Kolkata (IST, UTC+5:30).
+    # Change this if KEEP_WARM_TIMEZONE is not Asia/Kolkata.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the Render service
+        run: |
+          curl --silent --show-error --fail \
+            --max-time 120 \
+            --retry 3 --retry-delay 10 --retry-all-errors \
+            https://centroid-backend-yth8.onrender.com/api/health > /dev/null

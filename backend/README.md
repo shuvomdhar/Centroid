@@ -138,6 +138,12 @@ The API is a standard Node web service — Docker is **not** required.
    | `PROXY_SHARED_SECRET`   | `openssl rand -hex 32`; the **same** value in Vercel                  |
    | `SAFEKEY_ENCRYPTION_KEY`| `openssl rand -hex 32` (exactly 64 hex characters)                    |
    | `DIRECT_URL`            | Optional; only if `DATABASE_URL` is a pooled connection               |
+   | `KEEP_WARM_ENABLED`     | Optional; defaults to `true` in production. Set `false` to disable.   |
+   | `KEEP_WARM_TIMEZONE`    | Optional; IANA zone for the window, default `Asia/Kolkata` (or `TZ`). |
+   | `KEEP_WARM_START_HOUR`  | Optional; default `8` (08:00).                                        |
+   | `KEEP_WARM_END_HOUR`    | Optional; default `23` (stops at 23:00).                              |
+   | `KEEP_WARM_INTERVAL_MINUTES` | Optional; default `10`, clamped to 5–14.                         |
+   | `KEEP_WARM_URL`         | Optional; public base URL to ping, default `BETTER_AUTH_URL`.         |
 
    Leave `PORT` unset — Render injects it. The server always binds `0.0.0.0`
    in production.
@@ -160,16 +166,32 @@ Two costs dominate perceived sign-in speed, and neither is solved by a cache:
 
 The frontend sends a best-effort `GET /api/health` as soon as a public or auth
 page mounts, so a sleeping instance starts waking while the visitor reads or
-types. That overlap helps, but it cannot guarantee a warm instance for the very
-first visitor after the idle timeout. To prevent spin-down, point a free
-5-minute uptime monitor (for example UptimeRobot or cron-job.org) at
-`/api/health`, or run the service on a paid Render instance. A GitHub Actions
-cron is not cost-effective here: a private repository is billed a minimum of one
-minute per run, so 5-minute pings would consume roughly 8,600 of the 2,000 free
-minutes each month.
+types.
 
-For the biggest remaining improvement, run the API on a paid instance (more
-CPU) in a region close to users; keep PostgreSQL in the same region.
+### Keeping the free instance awake
+
+Render sleeps a free web service after 15 idle minutes. The API includes a
+heartbeat that calls its own public `/api/health` every 10 minutes between
+08:00 and 23:00 (`KEEP_WARM_*` above). Because it is an inbound request to the
+public URL, Render treats it as traffic and keeps the instance awake.
+
+A single daily GitHub Actions run (`.github/workflows/wake-api.yml`) wakes the
+service at the start of the window. That is deliberately a **daily** cron, not a
+5-minute cron: a private repository is billed at least one minute per run, so
+90 runs/day would use about 2,700 of the 2,000 free Actions minutes each month.
+The heartbeat costs no GitHub minutes.
+
+The resulting usage is roughly 15 hours/day × 30 days ≈ **450 Render instance
+hours/month**, below the 750-hour free allowance. The heartbeat is disabled in
+local development and tests unless `KEEP_WARM_ENABLED=true` is set explicitly.
+
+`GET /api/health` includes a `keep_warm` block (`enabled`, `timezone`,
+`window`, `interval_minutes`, `last_ping_at`, `last_status`, `last_error`) so
+you can confirm the loop is running without opening the Render logs.
+
+For the biggest remaining improvement to sign-in speed, run the API on a paid
+instance (more CPU) in a region close to users; keep PostgreSQL in the same
+region.
 
 The authenticated shell reads `/api/me/bootstrap` once per load instead of
 calling `/api/me` and `/api/settings/appearance` separately.

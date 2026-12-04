@@ -1,4 +1,5 @@
 import prisma from "@core/config/prisma";
+import { getKeepWarmStatus } from "@core/config/keepWarm";
 
 export default class HealthService {
   static getStatus(verbose: boolean = false) {
@@ -6,6 +7,7 @@ export default class HealthService {
       status: "ok",
       uptime_seconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
+      keep_warm: getKeepWarmStatus(),
     };
 
     if (verbose) {
