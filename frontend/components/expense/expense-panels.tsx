@@ -54,6 +54,7 @@ import type {
 } from "@/lib/api/types";
 import {
   CURRENCIES,
+  currentMonth,
   monthLabel,
   monthOptions,
   todayIso,
@@ -72,9 +73,11 @@ function errorText(caught: unknown, fallback: string) {
 function MonthPicker({
   value,
   onChange,
+  allowAll = false,
 }: {
   value: string;
   onChange: (value: string) => void;
+  allowAll?: boolean;
 }) {
   return (
     <select
@@ -83,6 +86,7 @@ function MonthPicker({
       className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
       onChange={(event) => onChange(event.target.value)}
     >
+      {allowAll && <option value="">All time</option>}
       {monthOptions().map((month) => (
         <option key={month} value={month}>
           {monthLabel(month)}
@@ -97,7 +101,11 @@ export function OverviewPanel({ currency }: { currency: ExpenseCurrency }) {
   const [data, setData] = useState<ExpenseOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"income" | "expense" | null>(null);
+  const [dialog, setDialog] = useState<
+    | { kind: "income"; item: IncomeDTO | null }
+    | { kind: "expense"; item: ExpenseDTO | null }
+    | null
+  >(null);
 
   const reload = useCallback(() => {
     getOverview(month)
@@ -139,7 +147,11 @@ export function OverviewPanel({ currency }: { currency: ExpenseCurrency }) {
             <RefreshCw aria-hidden="true" />
             Refresh
           </Button>
-          <Button type="button" onClick={() => setDialog("expense")}>
+          <Button type="button" variant="outline" onClick={() => setDialog({ kind: "income", item: null })}>
+            <Plus aria-hidden="true" />
+            Add income
+          </Button>
+          <Button type="button" onClick={() => setDialog({ kind: "expense", item: null })}>
             <Plus aria-hidden="true" />
             Add expense
           </Button>
@@ -179,6 +191,7 @@ export function OverviewPanel({ currency }: { currency: ExpenseCurrency }) {
                       <th className="type-label-md py-2">Date</th>
                       <th className="type-label-md py-2">Type</th>
                       <th className="type-label-md py-2 text-right">Amount</th>
+                      <th className="type-label-md py-2" />
                     </tr>
                   </thead>
                   <tbody>
@@ -194,6 +207,25 @@ export function OverviewPanel({ currency }: { currency: ExpenseCurrency }) {
                         <td className="type-body-md py-2 text-right">
                           {row.kind === "expense" ? "−" : "+"}
                           {currency.format(row.amount)}
+                        </td>
+                        <td className="py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Edit ${
+                              "title" in row ? row.title : row.source
+                            }`}
+                            onClick={() =>
+                              setDialog(
+                                row.kind === "expense"
+                                  ? { kind: "expense", item: row }
+                                  : { kind: "income", item: row }
+                              )
+                            }
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -223,19 +255,19 @@ export function OverviewPanel({ currency }: { currency: ExpenseCurrency }) {
         </>
       ) : null}
 
-      {dialog === "income" && (
+      {dialog?.kind === "income" && (
         <IncomeDialog
           month={month}
-          item={null}
+          item={dialog.item}
           currency={currency}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); setLoading(true); reload(); }}
         />
       )}
-      {dialog === "expense" && (
+      {dialog?.kind === "expense" && (
         <ExpenseDialog
           month={month}
-          item={null}
+          item={dialog.item}
           currency={currency}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); setLoading(true); reload(); }}
@@ -246,7 +278,7 @@ export function OverviewPanel({ currency }: { currency: ExpenseCurrency }) {
 }
 
 export function IncomePanel({ currency }: { currency: ExpenseCurrency }) {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState("");
   const [items, setItems] = useState<IncomeDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -298,7 +330,7 @@ export function IncomePanel({ currency }: { currency: ExpenseCurrency }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <MonthPicker value={month} onChange={setMonth} />
+          <MonthPicker value={month} onChange={setMonth} allowAll />
           <Button type="button" onClick={() => { setEditing(null); setDialogOpen(true); }}>
             <Plus aria-hidden="true" />
             Add income
@@ -315,12 +347,24 @@ export function IncomePanel({ currency }: { currency: ExpenseCurrency }) {
         <MetricCard label="Average stream" value={currency.format(items.length ? total / items.length : 0)} />
       </div>
 
+      <SectionCard title="Income vs expenses" description="Monthly cash flow for the year">
+        <MonthBars series={overview?.series ?? []} format={currency.format} />
+      </SectionCard>
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <SectionCard title="Income ledger" description="Editing or deleting only affects your own rows">
           {loading ? (
             <Skeleton className="h-40 w-full" />
           ) : items.length === 0 ? (
-            <p className="type-body-sm text-muted-foreground">No income for this month.</p>
+            <div className="flex flex-col items-start gap-2">
+              <p className="type-body-sm text-muted-foreground">
+                {month ? "No income for this month." : "No income recorded yet."}
+              </p>
+              <Button type="button" size="sm" onClick={() => { setEditing(null); setDialogOpen(true); }}>
+                <Plus aria-hidden="true" />
+                Add income
+              </Button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left">
@@ -367,7 +411,7 @@ export function IncomePanel({ currency }: { currency: ExpenseCurrency }) {
 
       {dialogOpen && (
         <IncomeDialog
-          month={month}
+          month={month || currentMonth()}
           item={editing}
           currency={currency}
           onClose={() => setDialogOpen(false)}
@@ -399,8 +443,9 @@ export function IncomePanel({ currency }: { currency: ExpenseCurrency }) {
 type SortKey = "date" | "amount" | "title";
 
 export function ExpensePanel({ currency }: { currency: ExpenseCurrency }) {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState("");
   const [items, setItems] = useState<ExpenseDTO[]>([]);
+  const [overview, setOverview] = useState<ExpenseOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState("all");
@@ -414,8 +459,15 @@ export function ExpensePanel({ currency }: { currency: ExpenseCurrency }) {
   const [deleting, setDeleting] = useState<ExpenseDTO | null>(null);
 
   const reload = useCallback(() => {
-    listExpenses({ month, pageSize: 100, status: "active" })
-      .then((data) => { setItems(data.items); setError(null); })
+    void Promise.all([
+      listExpenses({ month, pageSize: 100, status: "active" }),
+      getOverview(month),
+    ])
+      .then(([data, summary]) => {
+        setItems(data.items);
+        setOverview(summary);
+        setError(null);
+      })
       .catch((caught) => setError(errorText(caught, "Unable to load expenses.")))
       .finally(() => setLoading(false));
   }, [month]);
@@ -494,7 +546,7 @@ export function ExpensePanel({ currency }: { currency: ExpenseCurrency }) {
           <p className="type-body-md text-muted-foreground">All of your recorded spending.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <MonthPicker value={month} onChange={setMonth} />
+          <MonthPicker value={month} onChange={setMonth} allowAll />
           <Button type="button" variant="outline" onClick={exportCsv}>
             <Download aria-hidden="true" />
             Export CSV
@@ -557,6 +609,10 @@ export function ExpensePanel({ currency }: { currency: ExpenseCurrency }) {
         </select>
       </div>
 
+      <SectionCard title="Income vs expenses" description="Monthly cash flow for the year">
+        <MonthBars series={overview?.series ?? []} format={currency.format} />
+      </SectionCard>
+
       <SectionCard title="Ledger health" description="A quick read on this month's spending">
         <div className="grid gap-3 sm:grid-cols-3">
           <MetricCard label="Top payment method" value={paymentCounts.slice().sort((a, b) => b.total - a.total)[0]?.method ?? "—"} />
@@ -569,7 +625,19 @@ export function ExpensePanel({ currency }: { currency: ExpenseCurrency }) {
         {loading ? (
           <Skeleton className="h-48 w-full" />
         ) : pageRows.length === 0 ? (
-          <p className="type-body-sm text-muted-foreground">No expenses match these filters.</p>
+          <div className="flex flex-col items-start gap-2">
+            <p className="type-body-sm text-muted-foreground">
+              {items.length === 0
+                ? "No expenses recorded yet."
+                : "No expenses match these filters."}
+            </p>
+            {items.length === 0 && (
+              <Button type="button" size="sm" onClick={() => { setEditing(null); setDialogOpen(true); }}>
+                <Plus aria-hidden="true" />
+                Add expense
+              </Button>
+            )}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
@@ -628,7 +696,7 @@ export function ExpensePanel({ currency }: { currency: ExpenseCurrency }) {
 
       {dialogOpen && (
         <ExpenseDialog
-          month={month}
+          month={month || currentMonth()}
           item={editing}
           currency={currency}
           onClose={() => setDialogOpen(false)}

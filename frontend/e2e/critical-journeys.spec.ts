@@ -76,6 +76,70 @@ test("a new user can sign in, persist theme, manage notes and sign out", async (
   await expect(page).toHaveURL(/\/signin$/);
 });
 
+test("expense tracker shows, edits and charts income and expenses", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, await createTestUser(request));
+  await page.goto("/workspace/expense-tracker");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  // Income: create and confirm the ledger row appears.
+  await page.getByRole("tab", { name: "Income" }).click();
+  await page.locator("header").getByRole("button", { name: "Add income" }).click();
+  const incomeDialog = page.getByRole("dialog");
+  await incomeDialog.getByLabel("Source").fill("E2E Salary");
+  await incomeDialog.getByLabel("Amount").fill("2500");
+  const incomeCreated = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/expense-tracker/incomes") &&
+      response.request().method() === "POST"
+  );
+  await incomeDialog.getByRole("button", { name: "Add income" }).click();
+  await incomeCreated;
+  await expect(
+    page.getByRole("cell", { name: "E2E Salary", exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Income vs expenses" })
+  ).toBeVisible();
+
+  // Edit the income entry.
+  await page.getByRole("button", { name: "Edit E2E Salary" }).click();
+  const editDialog = page.getByRole("dialog");
+  await editDialog.getByLabel("Source").fill("E2E Salary Edited");
+  const incomeUpdated = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/expense-tracker/incomes/") &&
+      response.request().method() === "PATCH"
+  );
+  await editDialog.getByRole("button", { name: "Save income" }).click();
+  await incomeUpdated;
+  await expect(
+    page.getByRole("cell", { name: "E2E Salary Edited", exact: true })
+  ).toBeVisible();
+
+  // Expenses: create and confirm the ledger row appears.
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await page.locator("header").getByRole("button", { name: "Add expense" }).click();
+  const expenseDialog = page.getByRole("dialog");
+  await expenseDialog.getByLabel("Description").fill("E2E Coffee");
+  await expenseDialog.getByLabel("Amount").fill("12.5");
+  const expenseCreated = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/expense-tracker/expenses") &&
+      response.request().method() === "POST"
+  );
+  await expenseDialog.getByRole("button", { name: "Add expense" }).click();
+  await expenseCreated;
+  await expect(
+    page.getByRole("cell", { name: "E2E Coffee", exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Income vs expenses" })
+  ).toBeVisible();
+});
+
 test("ideas live inside Notes and can be moved on the board", async ({
   page,
   request,

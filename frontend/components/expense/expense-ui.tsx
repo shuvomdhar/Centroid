@@ -26,7 +26,7 @@ import type {
   IncomeCategory,
   IncomeDTO,
 } from "@/lib/api/types";
-import type { ExpenseCurrency } from "@/lib/expense-utils";
+import { CURRENCIES, type ExpenseCurrency } from "@/lib/expense-utils";
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
@@ -160,7 +160,21 @@ export function IncomeDialog({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="income-amount">Amount ({currency.currency})</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="income-amount">Amount</Label>
+                <select
+                  aria-label="Currency"
+                  value={currency.currency}
+                  className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+                  onChange={(event) =>
+                    currency.setCurrency(event.target.value as typeof currency.currency)
+                  }
+                >
+                  {CURRENCIES.map((code) => (
+                    <option key={code} value={code}>{code}</option>
+                  ))}
+                </select>
+              </div>
               <Input
                 id="income-amount"
                 type="number"
@@ -290,7 +304,21 @@ export function ExpenseDialog({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="expense-amount">Amount ({currency.currency})</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="expense-amount">Amount</Label>
+                <select
+                  aria-label="Currency"
+                  value={currency.currency}
+                  className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+                  onChange={(event) =>
+                    currency.setCurrency(event.target.value as typeof currency.currency)
+                  }
+                >
+                  {CURRENCIES.map((code) => (
+                    <option key={code} value={code}>{code}</option>
+                  ))}
+                </select>
+              </div>
               <Input
                 id="expense-amount"
                 type="number"

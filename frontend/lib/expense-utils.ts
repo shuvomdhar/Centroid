@@ -12,7 +12,20 @@ export const CURRENCIES = [
 export type Currency = (typeof CURRENCIES)[number];
 
 const STORAGE_KEY = "centroid.expense-rates-v1";
+const CURRENCY_KEY = "centroid.expense-currency-v1";
 const TTL = 12 * 60 * 60 * 1000;
+
+function readStoredCurrency(): Currency {
+  if (typeof window === "undefined") return "USD";
+  try {
+    const raw = window.localStorage.getItem(CURRENCY_KEY);
+    return raw && (CURRENCIES as readonly string[]).includes(raw)
+      ? (raw as Currency)
+      : "USD";
+  } catch {
+    return "USD";
+  }
+}
 
 interface CachedRates {
   rates: Record<string, number>;
@@ -34,9 +47,21 @@ function readCache(): Record<string, number> {
 
 /** Display-only conversion. All stored amounts remain USD. */
 export function useExpenseCurrency() {
-  const [currency, setCurrency] = useState<Currency>("USD");
+  // The authenticated shell renders this hook on the client only, so reading
+  // the saved currency in the initializer cannot cause a hydration mismatch.
+  const [currency, setCurrencyState] = useState<Currency>(() => readStoredCurrency());
   const [rates, setRates] = useState<Record<string, number>>(() => readCache());
   const [refreshing, setRefreshing] = useState(false);
+
+  /** Persist the display currency so it survives reloads and page changes. */
+  const setCurrency = (next: Currency) => {
+    setCurrencyState(next);
+    try {
+      window.localStorage.setItem(CURRENCY_KEY, next);
+    } catch {
+      // Private mode or a full quota: keep the in-memory value.
+    }
+  };
 
   const refresh = async () => {
     setRefreshing(true);
