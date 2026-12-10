@@ -131,13 +131,13 @@ The API is a standard Node web service — Docker is **not** required.
    | ----------------------- | --------------------------------------------------------------------- |
    | `APP_ENV`               | `production`                                                          |
    | `NODE_ENV`              | `production`                                                          |
-   | `DATABASE_URL`          | Render PostgreSQL **Internal** URL (same region) or **External** URL. **Never `localhost`.** Append `?sslmode=require` for the external URL. |
+   | `DATABASE_URL`          | PostgreSQL URL. Production uses Neon's **pooled** URL (host contains `-pooler`). **Never `localhost`.** Keep `?sslmode=require`. |
    | `BETTER_AUTH_URL`       | `https://<service>.onrender.com`                                      |
    | `FRONTEND_URL`          | `https://<app>.vercel.app` (no trailing slash)                        |
    | `BETTER_AUTH_SECRET`    | `openssl rand -hex 32`                                                |
    | `PROXY_SHARED_SECRET`   | `openssl rand -hex 32`; the **same** value in Vercel                  |
    | `SAFEKEY_ENCRYPTION_KEY`| `openssl rand -hex 32` (exactly 64 hex characters)                    |
-   | `DIRECT_URL`            | Optional; only if `DATABASE_URL` is a pooled connection               |
+   | `DIRECT_URL`            | Required with a pooled provider such as Neon: the direct (non-pooler) URL, used only by `prisma migrate deploy`. |
    | `KEEP_WARM_ENABLED`     | Optional; defaults to `true` in production. Set `false` to disable.   |
    | `KEEP_WARM_TIMEZONE`    | Optional; IANA zone for the window, default `Asia/Kolkata` (or `TZ`). |
    | `KEEP_WARM_START_HOUR`  | Optional; default `8` (08:00).                                        |
@@ -454,6 +454,29 @@ Notes:
   `prisma.config.ts` uses it for migrations and falls back to `DATABASE_URL`.
 - The Render build command must include `npm run build`. A bare `npm install`
   would serve the previous `dist/` and skip generation.
+
+### Moving production data to another provider
+
+`pg_dump` and `pg_restore` must be at least as new as the source server
+(a PostgreSQL 18 server needs the version 18 client tools). Copy schema and
+rows in one shot while the old database is still live:
+
+```bash
+# 1. Dump the old database (custom format keeps the restore reliable)
+pg_dump "$OLD_DATABASE_URL" --format=custom --file=centroid_backup.dump
+
+# 2. Restore into the new, empty database (use the direct, non-pooled URL)
+pg_restore --no-owner --no-acl \
+  --dbname="$NEW_DIRECT_DATABASE_URL" centroid_backup.dump
+
+# 3. Verify the tables and row counts
+psql "$NEW_DIRECT_DATABASE_URL" -c '\dt'
+```
+
+Restoring `_prisma_migrations` matters: `prisma migrate deploy` then sees every
+migration as already applied and will not try to re-run it. After the restore,
+set `DATABASE_URL` (pooled) and `DIRECT_URL` (direct) on the web service and
+redeploy; the running API picks up the new database with no code change.
 
 ## Module conventions
 
