@@ -63,8 +63,12 @@ export const auth = betterAuth({
     maxPasswordLength: 128,
   },
   session: {
-    expiresIn: 60 * 60 * 24 * 7,
-    updateAge: 60 * 60 * 24,
+    // A sign-in is valid for exactly 30 days. updateAge equals expiresIn on
+    // purpose: Better Auth extends a session once `updateAge` has passed, so a
+    // shorter value would keep active users signed in forever. With them equal,
+    // the expiry is never extended and everyone signs in again after 30 days.
+    expiresIn: 60 * 60 * 24 * 30,
+    updateAge: 60 * 60 * 24 * 30,
     cookieCache: {
       enabled: true,
       maxAge: 5 * 60,

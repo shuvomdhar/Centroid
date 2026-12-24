@@ -76,6 +76,34 @@ test("a new user can sign in, persist theme, manage notes and sign out", async (
   await expect(page).toHaveURL(/\/signin$/);
 });
 
+test("a multi-paragraph selection becomes one code block", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, await createTestUser(request));
+  await page.goto("/workspace/notes");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByLabel("Title").fill("Code block note");
+
+  const content = page.getByLabel("Content");
+  await content.click();
+  await page.keyboard.type("Line one");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Line two");
+  await page.keyboard.press("Control+A");
+
+  await page.getByRole("button", { name: "Code block" }).click();
+
+  const blocks = page.locator(".tiptap pre");
+  await expect(blocks).toHaveCount(1);
+  await expect(blocks).toContainText("Line one");
+  await expect(blocks).toContainText("Line two");
+
+  // Clicking the button again inside that single block restores paragraphs.
+  await page.getByRole("button", { name: "Code block" }).click();
+  await expect(blocks).toHaveCount(0);
+});
+
 test("expense tracker shows, edits and charts income and expenses", async ({
   page,
   request,

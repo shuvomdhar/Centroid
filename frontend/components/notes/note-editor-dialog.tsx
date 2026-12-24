@@ -289,7 +289,7 @@ export function NoteEditorDialog({
         if (!next) void handleClose();
       }}
     >
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="type-headline-md">
             {note ? "Edit note" : "New note"}

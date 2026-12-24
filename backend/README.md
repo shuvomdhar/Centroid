@@ -319,6 +319,10 @@ returned.
 positive integers, and a session belonging to another user resolves to
 `404 SESSION_NOT_FOUND` rather than being revoked.
 
+Sessions last **30 days from sign-in**. Activity does not extend them
+(`updateAge` equals `expiresIn` in `auth.ts`), so every user signs in again
+after 30 days; `expiresAt` in the list shows the exact deadline.
+
 ## Application registry (built-in features)
 
 The registry is a developer-maintained list of built-in Centroid feature areas —

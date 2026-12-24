@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
+import CodeBlock from "@tiptap/extension-code-block";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
+import { TextSelection } from "@tiptap/pm/state";
 import {
   Bold,
   Code,
@@ -35,6 +37,11 @@ interface RichTextEditorProps {
   label: string;
   placeholder?: string;
   minHeightClass?: string;
+  /**
+   * Caps the writing area. Past it the content scrolls instead of growing the
+   * surrounding dialog or page.
+   */
+  maxHeightClass?: string;
   /** Deleted records are shown read-only. */
   editable?: boolean;
   onChange: (html: string, text: string) => void;
@@ -73,6 +80,55 @@ function Divider() {
   return <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />;
 }
 
+/**
+ * The stock toggle turns every selected text block into its own code block.
+ * When the selection spans multiple blocks, join them into one code block
+ * instead, keeping the line breaks between them.
+ */
+const SelectionCodeBlock = CodeBlock.extend({
+  addCommands() {
+    return {
+      ...this.parent?.(),
+      toggleCodeBlock:
+        (attributes) =>
+        ({ state, dispatch, commands }) => {
+          const { $from, $to } = state.selection;
+
+          // A selection inside one block keeps the standard toggle, so
+          // clicking the button again turns the code block back into text.
+          if ($from.depth > 0 && $from.sameParent($to)) {
+            return commands.toggleNode(this.name, "paragraph", attributes);
+          }
+
+          const { doc, schema } = state;
+          const start = $from.depth > 0 ? $from.before(1) : $from.pos;
+          const end =
+            $to.depth === 0
+              ? $to.pos
+              : $to.parentOffset === 0
+                ? $to.before(1)
+                : $to.after(1);
+
+          if (end <= start) {
+            return commands.toggleNode(this.name, "paragraph", attributes);
+          }
+
+          const text = doc.textBetween(start, end, "\n", "\n");
+          const node = schema.nodes[this.name].create(
+            attributes ?? null,
+            text ? schema.text(text) : null
+          );
+          const tr = state.tr.replaceWith(start, end, node);
+          tr.setSelection(
+            TextSelection.create(tr.doc, start + node.nodeSize - 1)
+          );
+          if (dispatch) dispatch(tr.scrollIntoView());
+          return true;
+        },
+    };
+  },
+});
+
 /** Rich text editor with the shared formatting toolbar used by notes and ideas. */
 export function RichTextEditor({
   html,
@@ -80,6 +136,7 @@ export function RichTextEditor({
   label,
   placeholder = "Start writing…",
   minHeightClass = "min-h-48",
+  maxHeightClass = "max-h-[50vh]",
   editable = true,
   onChange,
 }: RichTextEditorProps) {
@@ -92,14 +149,22 @@ export function RichTextEditor({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+        codeBlock: false,
+      }),
+      SelectionCodeBlock,
       Underline,
       Placeholder.configure({ placeholder }),
     ],
     content: html,
     editorProps: {
       attributes: {
-        class: cn("tiptap px-4 py-3 outline-none", minHeightClass),
+        class: cn(
+          "tiptap overflow-y-auto px-4 py-3 outline-none",
+          minHeightClass,
+          maxHeightClass
+        ),
         "aria-label": label,
         role: "textbox",
       },
